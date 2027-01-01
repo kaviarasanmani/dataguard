@@ -1,0 +1,48 @@
+# Default DataGuard platform configuration
+dataset:
+  name: default_dataset
+  primary_key: []
+  source:
+    path: datasets/source_transactions.csv
+    format: csv
+    encoding: utf-8
+    delimiter: ","
+
+engine:
+  type: pandas
+  use_validatex: false
+
+storage:
+  url: sqlite:///./.dataguard/dataguard.db
+
+reporting:
+  output_dir: reports
+  mask_sensitive_columns: []
+  max_failed_row_samples: 50
+
+schema_policy:
+  on_new_column: WARN
+  on_removed_column: FAIL
+  on_type_change: FAIL
+  on_nullable_change: WARN
+  on_order_change: IGNORE
+
+anomaly_detection:
+  enabled: true
+  z_score_threshold: 3.0
+  iqr_multiplier: 1.5
+  pct_deviation_threshold: 0.25
+  min_history_points: 3
+
+scoring:
+  weights:
+    completeness: 0.25
+    uniqueness: 0.20
+    validity: 0.25
+    consistency: 0.15
+    accuracy: 0.10
+    timeliness: 0.05
+
+quality_gate:
+  minimum_score: 90.0
+  fail_on_critical: true

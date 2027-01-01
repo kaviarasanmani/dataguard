@@ -1,0 +1,139 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dataguard"
+version = "0.1.0"
+description = "Open-source Data Quality Observability and Validation Platform"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.11"
+authors = [
+    {name = "DataGuard Contributors"}
+]
+keywords = [
+    "data-quality",
+    "data-validation",
+    "reconciliation",
+    "data-observability",
+    "schema-drift",
+    "anomaly-detection",
+    "etl",
+    "elt",
+    "pandas",
+    "pyspark",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Database",
+    "Topic :: Software Development :: Quality Assurance",
+    "Typing :: Typed",
+]
+
+dependencies = [
+    "pydantic>=2.6,<3.0",
+    "pandas>=2.1,<4.0",
+    "numpy>=1.26,<3.0",
+    "PyYAML>=6.0,<7.0",
+    "typer>=0.12,<1.0",
+    "rich>=13.7,<15.0",
+    "SQLAlchemy>=2.0,<3.0",
+    "Jinja2>=3.1,<4.0",
+]
+
+[project.optional-dependencies]
+api = [
+    "fastapi>=0.110,<1.0",
+    "uvicorn[standard]>=0.27,<1.0",
+    "httpx>=0.27,<1.0",
+]
+parquet = [
+    "pyarrow>=15.0",
+]
+postgres = [
+    "psycopg[binary]>=3.1",
+]
+spark = [
+    "pyspark>=3.5,<5.0",
+]
+validatex = [
+    "validatex>=1.4.0",
+]
+dev = [
+    "pytest>=8.0,<10.0",
+    "pytest-cov>=5.0,<8.0",
+    "hypothesis>=6.100,<7.0",
+    "ruff>=0.4,<1.0",
+    "mypy>=1.10,<2.0",
+    "types-PyYAML>=6.0",
+    "fastapi>=0.110,<1.0",
+    "httpx>=0.27,<1.0",
+]
+all = [
+    "dataguard[api,parquet,postgres,spark,validatex]",
+]
+
+[project.scripts]
+dataguard = "dataguard.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/kaviarasanmani/dataguard"
+Documentation = "https://github.com/kaviarasanmani/dataguard/tree/main/docs"
+Repository = "https://github.com/kaviarasanmani/dataguard"
+Issues = "https://github.com/kaviarasanmani/dataguard/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+dataguard = ["py.typed"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B", "UP", "SIM"]
+ignore = ["E501", "B008"]
+
+[tool.mypy]
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+ignore_missing_imports = true
+follow_imports = "silent"
+exclude = ["tests/", "examples/", "benchmarks/", "build/"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v --tb=short"
+markers = [
+    "unit: fast unit tests",
+    "integration: end-to-end integration tests",
+    "contract: contract and cross-engine compatibility tests",
+    "performance: benchmark and scalability tests",
+    "spark: tests requiring PySpark and Java",
+]
+
+[tool.coverage.run]
+source = ["src/dataguard"]
+branch = true
+omit = ["*/spark_engine.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+precision = 1

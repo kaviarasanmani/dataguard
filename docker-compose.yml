@@ -1,0 +1,44 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: dataguard-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-dataguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme_in_env}
+      POSTGRES_DB: ${POSTGRES_DB:-dataguard}
+    ports:
+      - "5432:5432"
+    volumes:
+      - dataguard_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dataguard} -d ${POSTGRES_DB:-dataguard}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  dataguard-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: dataguard-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATAGUARD_DB_URL: postgresql+psycopg://${POSTGRES_USER:-dataguard}:${POSTGRES_PASSWORD:-changeme_in_env}@postgres:5432/${POSTGRES_DB:-dataguard}
+      DATAGUARD_API_KEY: ${DATAGUARD_API_KEY:-}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./datasets:/app/datasets:ro
+      - dataguard_reports:/app/reports
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  dataguard_pgdata:
+  dataguard_reports:

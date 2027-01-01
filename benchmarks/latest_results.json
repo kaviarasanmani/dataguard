@@ -1,0 +1,38 @@
+{
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.15.2",
+    "pandas": "3.1.2",
+    "numpy": "2.6.0",
+    "cpu_count": 8
+  },
+  "benchmarks": [
+    {
+      "rows": 10000,
+      "validation_4_rules_seconds": 0.0675,
+      "reconcile_self_hash_seconds": 0.141,
+      "profile_seconds": 0.0517,
+      "quality_score": 100.0,
+      "reconciled": true,
+      "profiled_columns": 4
+    },
+    {
+      "rows": 100000,
+      "validation_4_rules_seconds": 0.6484,
+      "reconcile_self_hash_seconds": 1.4859,
+      "profile_seconds": 0.5433,
+      "quality_score": 100.0,
+      "reconciled": true,
+      "profiled_columns": 4
+    },
+    {
+      "rows": 1000000,
+      "validation_4_rules_seconds": 6.2308,
+      "reconcile_self_hash_seconds": 6.3648,
+      "profile_seconds": 2.9451,
+      "quality_score": 100.0,
+      "reconciled": true,
+      "profiled_columns": 4
+    }
+  ]
+}
