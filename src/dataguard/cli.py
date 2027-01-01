@@ -341,6 +341,12 @@ def serve(
     db_url: str = typer.Option(
         "sqlite:///./.dataguard/dataguard.db", "--db-url", help="Metadata database URL."
     ),
+    require_auth: bool = typer.Option(
+        False, "--require-auth", help="Require X-API-Key authentication via DATAGUARD_API_KEY."
+    ),
+    allowed_dir: list[str] = typer.Option(
+        [], "--allowed-dir", help="Permitted data directory for API file requests (repeatable)."
+    ),
 ) -> None:
     """Start the DataGuard FastAPI REST API server."""
     try:
@@ -351,8 +357,23 @@ def serve(
         ) from exc
 
     from dataguard.api.app import create_app
+    from dataguard.config import ApiSecurityConfig
 
-    api_app = create_app(db_url=db_url)
+    security_cfg = ApiSecurityConfig()
+    if require_auth:
+        security_cfg.require_auth = True
+    if allowed_dir:
+        security_cfg.allowed_data_dirs = list(allowed_dir)
+
+    if host not in ("127.0.0.1", "localhost", "::1") and not (
+        security_cfg.require_auth or security_cfg.api_key
+    ):
+        err_console.print(
+            "[bold yellow]Warning:[/bold yellow] Binding DataGuard API to a non-loopback host "
+            "without authentication. Set DATAGUARD_API_KEY and pass --require-auth in production."
+        )
+
+    api_app = create_app(db_url=db_url, security_config=security_cfg)
     uvicorn.run(api_app, host=host, port=port)
 
 

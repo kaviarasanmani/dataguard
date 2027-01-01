@@ -67,5 +67,8 @@ jobs:
     needs: [lint-and-typecheck]
     steps:
       - uses: actions/checkout@v4
-      - name: Validate Docker image build
-        run: docker build -t dataguard:ci .
+      - name: Validate Docker image build and runtime smoke test
+        run: |
+          docker build -t dataguard:ci .
+          docker run --rm dataguard:ci dataguard version
+          docker run --rm dataguard:ci python -c "import fastapi, uvicorn, psycopg; from dataguard.api import create_app; create_app()"

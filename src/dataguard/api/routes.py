@@ -31,9 +31,11 @@ from dataguard.core.interfaces import MetadataStore
 from dataguard.core.models import ExecutionRecord
 from dataguard.engines.spark_engine import is_pyspark_available
 from dataguard.engines.validatex_adapter import is_validatex_available
+from dataguard.exceptions import ConfigurationError
 from dataguard.ingestion.readers import read_source
 from dataguard.monitoring.history import HistoryMonitor
 from dataguard.reporting.generator import ReportGenerator
+from dataguard.reporting.json_report import JsonReportWriter
 
 health_router = APIRouter(tags=["health"])
 v1_router = APIRouter(prefix="/api/v1", tags=["v1"], dependencies=[Depends(verify_api_key)])
@@ -82,6 +84,11 @@ def validate_dataset(
     manager: ExecutionManager = Depends(get_execution_manager),
     security: ApiSecurityConfig = Depends(get_security_config),
 ) -> ExecutionRecord:
+    if payload.engine != "pandas":
+        raise ConfigurationError(
+            "REST API /api/v1/validate currently executes inline and sandboxed file payloads "
+            "using the 'pandas' engine only. Use the CLI or Python SDK for PySpark DataFrames."
+        )
     df = _load_api_dataframe(
         records=payload.records,
         file_path=payload.file_path,
@@ -208,7 +215,7 @@ def get_execution_report(
             media_type="text/csv",
         )
     if norm_fmt == "json":
-        return record.model_dump(mode="json")
+        return JsonReportWriter().build_payload(record, history=history)
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
         detail=f"Unsupported report format '{fmt}'. Expected json, html, or csv.",

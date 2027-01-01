@@ -183,8 +183,25 @@ class SparkEngine(BaseEngine):
 
         if rule.type == RuleType.CUSTOM_PYTHON_RULE:
             fn_name = str(rule.parameters["function_name"])
-            custom_fn = self.registry.get_custom_rule(fn_name)
-            return custom_fn(data, rule)
+            try:
+                custom_fn = self.registry.get_custom_rule(fn_name)
+                result = custom_fn(data, rule)
+                if not isinstance(result, RuleResult):
+                    raise TypeError(
+                        f"Custom rule '{fn_name}' must return RuleResult, got {type(result).__name__}."
+                    )
+                if result.duration_ms == 0.0:
+                    result.duration_ms = round((time.perf_counter() - started) * 1000.0, 3)
+                return result
+            except Exception as exc:
+                return build_rule_result(
+                    rule,
+                    total_records=0,
+                    failed_records=0,
+                    error_details=f"Custom rule '{fn_name}' failed: {exc}",
+                    started_perf=started,
+                    status_override=RuleStatus.ERROR,
+                )
 
         if self._vx_adapter is not None and self._vx_adapter.supports_rule(rule):
             return self._vx_adapter.evaluate_rule(
@@ -247,32 +264,63 @@ class SparkEngine(BaseEngine):
         elif rule.type == RuleType.MIN_VALUE:
             min_val = float(rule.parameters["min"])
             strict = bool(rule.parameters.get("strict", False))
+            allow_null = bool(rule.parameters.get("allow_null", True))
             num = c.cast("double")
             cond = (num <= min_val) if strict else (num < min_val)
-            failed_df = data.filter(c.isNotNull() & (num.isNull() | cond))
+            expr = c.isNotNull() & (num.isNull() | cond)
+            if not allow_null:
+                expr = c.isNull() | expr
+            failed_df = data.filter(expr)
             reason = f"Value in '{col}' below min {min_val}"
         elif rule.type == RuleType.MAX_VALUE:
             max_val = float(rule.parameters["max"])
             strict = bool(rule.parameters.get("strict", False))
+            allow_null = bool(rule.parameters.get("allow_null", True))
             num = c.cast("double")
             cond = (num >= max_val) if strict else (num > max_val)
-            failed_df = data.filter(c.isNotNull() & (num.isNull() | cond))
+            expr = c.isNotNull() & (num.isNull() | cond)
+            if not allow_null:
+                expr = c.isNull() | expr
+            failed_df = data.filter(expr)
             reason = f"Value in '{col}' above max {max_val}"
         elif rule.type == RuleType.VALUE_RANGE:
             min_val = float(rule.parameters["min"])
             max_val = float(rule.parameters["max"])
             inclusive = bool(rule.parameters.get("inclusive", True))
+            allow_null = bool(rule.parameters.get("allow_null", True))
             num = c.cast("double")
             cond = ((num < min_val) | (num > max_val)) if inclusive else ((num <= min_val) | (num >= max_val))
-            failed_df = data.filter(c.isNotNull() & (num.isNull() | cond))
+            expr = c.isNotNull() & (num.isNull() | cond)
+            if not allow_null:
+                expr = c.isNull() | expr
+            failed_df = data.filter(expr)
             reason = f"Value in '{col}' outside range [{min_val}, {max_val}]"
         elif rule.type == RuleType.REGEX:
             pattern = str(rule.parameters["pattern"])
-            failed_df = data.filter(c.isNotNull() & ~c.cast("string").rlike(pattern))
+            full_match = bool(rule.parameters.get("full_match", True))
+            allow_null = bool(rule.parameters.get("allow_null", True))
+            spark_pat = (
+                f"^(?:{pattern})$"
+                if full_match and not (pattern.startswith("^") and pattern.endswith("$"))
+                else pattern
+            )
+            expr = c.isNotNull() & ~c.cast("string").rlike(spark_pat)
+            if not allow_null:
+                expr = c.isNull() | expr
+            failed_df = data.filter(expr)
             reason = f"Value in '{col}' does not match pattern '{pattern}'"
         elif rule.type == RuleType.ACCEPTED_VALUES:
             allowed = list(rule.parameters["values"])
-            failed_df = data.filter(c.isNotNull() & ~c.isin(allowed))
+            case_sensitive = bool(rule.parameters.get("case_sensitive", True))
+            allow_null = bool(rule.parameters.get("allow_null", True))
+            if case_sensitive:
+                not_in_set = ~c.isin(allowed)
+            else:
+                not_in_set = ~F.lower(c.cast("string")).isin([str(v).lower() for v in allowed])
+            expr = c.isNotNull() & not_in_set
+            if not allow_null:
+                expr = c.isNull() | expr
+            failed_df = data.filter(expr)
             reason = f"Value in '{col}' not in accepted values"
         elif rule.type == RuleType.DATA_TYPE:
             expected_norm = normalize_dtype(str(rule.parameters["expected_type"]))
@@ -393,11 +441,21 @@ class SparkEngine(BaseEngine):
         source_only = [c for c in source_data.columns if c not in target_data.columns]
         target_only = [c for c in target_data.columns if c not in source_data.columns]
         common_non_key = [c for c in source_data.columns if c in target_data.columns and c not in pk]
-        compare_cols = (
-            [c for c in config.compare_columns if c not in pk and c not in config.exclude_columns]
-            if config.compare_columns is not None
-            else [c for c in common_non_key if c not in config.exclude_columns]
-        )
+        if config.compare_columns is not None:
+            missing_cmp = [
+                c
+                for c in config.compare_columns
+                if c not in source_data.columns or c not in target_data.columns
+            ]
+            if missing_cmp:
+                raise ReconciliationError(
+                    f"Configured compare_columns missing from source or target: {', '.join(missing_cmp)}"
+                )
+            compare_cols = [
+                c for c in config.compare_columns if c not in pk and c not in config.exclude_columns
+            ]
+        else:
+            compare_cols = [c for c in common_non_key if c not in config.exclude_columns]
 
         # Join on primary keys for field-level diff
         src_aliased = src_dedup.select(
@@ -425,7 +483,12 @@ class SparkEngine(BaseEngine):
                 "decimal",
             )
             if is_num:
-                val_diff = F.abs(sc.cast("double") - tc.cast("double")) > config.numeric_tolerance
+                s_num = sc.cast("double")
+                t_num = tc.cast("double")
+                if config.decimal_precision is not None:
+                    s_num = F.round(s_num, config.decimal_precision)
+                    t_num = F.round(t_num, config.decimal_precision)
+                val_diff = F.abs(s_num - t_num) > config.numeric_tolerance
             else:
                 val_diff = sc.cast("string") != tc.cast("string")
 

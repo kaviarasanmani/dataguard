@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
@@ -10,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from dataguard.core.models import ColumnMismatch
+from dataguard.exceptions import ReconciliationError
 from dataguard.validation.rules import MASKED_VALUE, to_python_scalar
 
 
@@ -34,14 +36,14 @@ def _quantize_decimal(val: Any, precision: int) -> Decimal | None:
         return None
 
 
-def _compute_dataset_hash(df: pd.DataFrame, primary_key: list[str], compare_columns: list[str]) -> int:
-    """Compute an order-invariant 64-bit XOR/sum hash across sorted keys and compared columns."""
+def _compute_dataset_hash(df: pd.DataFrame, primary_key: list[str], compare_columns: list[str]) -> str:
+    """Compute a deterministic SHA-256 digest over key-sorted row hashes."""
     cols = primary_key + compare_columns
     if len(df) == 0:
-        return 0
+        return hashlib.sha256(b"").hexdigest()
     ordered = df[cols].sort_values(by=primary_key, kind="mergesort").reset_index(drop=True)
     hashed = pd.util.hash_pandas_object(ordered, index=False)
-    return int(hashed.sum())
+    return hashlib.sha256(hashed.to_numpy(dtype=np.uint64).tobytes()).hexdigest()
 
 
 def compare_fields_pandas(
@@ -72,13 +74,18 @@ def compare_fields_pandas(
                 hash_match=True,
             )
 
-    merged = pd.merge(
-        source_dedup[primary_key + compare_columns],
-        target_dedup[primary_key + compare_columns],
-        on=primary_key,
-        how="inner",
-        suffixes=("__src", "__tgt"),
-    )
+    try:
+        merged = pd.merge(
+            source_dedup[primary_key + compare_columns],
+            target_dedup[primary_key + compare_columns],
+            on=primary_key,
+            how="inner",
+            suffixes=("__src", "__tgt"),
+        )
+    except ValueError as exc:
+        raise ReconciliationError(
+            f"Incompatible primary key data types while merging on {primary_key}: {exc}"
+        ) from exc
 
     if len(merged) == 0 or not compare_columns:
         return FieldComparisonSummary(
@@ -106,7 +113,12 @@ def compare_fields_pandas(
 
         both_present = ~(src_na | tgt_na)
         if both_present.any():
-            is_numeric = pd.api.types.is_numeric_dtype(src_s) and pd.api.types.is_numeric_dtype(tgt_s)
+            is_numeric = (
+                pd.api.types.is_numeric_dtype(src_s)
+                and pd.api.types.is_numeric_dtype(tgt_s)
+                and not pd.api.types.is_bool_dtype(src_s)
+                and not pd.api.types.is_bool_dtype(tgt_s)
+            )
             if is_numeric and decimal_precision is not None:
                 for pos in np.flatnonzero(both_present.to_numpy(dtype=bool)):
                     s_dec = _quantize_decimal(src_s.iat[pos], decimal_precision)

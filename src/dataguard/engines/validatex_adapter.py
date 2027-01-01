@@ -58,6 +58,16 @@ def is_validatex_available() -> bool:
         return False
 
 
+_VALIDATEX_TYPE_ALIASES: dict[str, str] = {
+    "integer": "int",
+    "float": "float",
+    "string": "str",
+    "boolean": "bool",
+    "datetime": "datetime",
+    "date": "date",
+}
+
+
 class ValidateXAdapter:
     """Translates supported DataGuard RuleConfigs to ValidateX expectations and back.
 
@@ -70,14 +80,24 @@ class ValidateXAdapter:
 
     @staticmethod
     def supports_rule(rule: RuleConfig) -> bool:
-        """Check whether *rule* can be translated cleanly to ValidateX."""
+        """Check whether *rule* can be translated with exact semantic parity to ValidateX."""
         if rule.type not in SUPPORTED_VALIDATEX_RULES:
             return False
-        if rule.type == RuleType.REGEX and rule.parameters.get("full_match") is False:
+        p = rule.parameters
+        if p.get("allow_null") is False and rule.type in (
+            RuleType.MIN_VALUE,
+            RuleType.MAX_VALUE,
+            RuleType.VALUE_RANGE,
+            RuleType.REGEX,
+            RuleType.ACCEPTED_VALUES,
+        ):
+            return False
+        if rule.type == RuleType.UNIQUE and p.get("mark_all_duplicates") is False:
+            return False
+        if rule.type == RuleType.DATA_TYPE and not bool(p.get("strict_dtype", False)):
             return False
         return not (
-            rule.type == RuleType.ACCEPTED_VALUES
-            and rule.parameters.get("case_sensitive") is False
+            rule.type == RuleType.ACCEPTED_VALUES and p.get("case_sensitive") is False
         )
 
     def _import_validatex(self) -> Any:
@@ -121,10 +141,15 @@ class ValidateXAdapter:
                 },
             )
         if rule.type == RuleType.REGEX:
+            pattern = str(p["pattern"])
+            if bool(p.get("full_match", True)) and not (
+                pattern.startswith("^") and pattern.endswith("$")
+            ):
+                pattern = f"^(?:{pattern})$"
             return (
                 "expect_column_values_to_match_regex",
                 rule.column,
-                {"regex": p["pattern"]},
+                {"regex": pattern},
             )
         if rule.type == RuleType.ACCEPTED_VALUES:
             return (
@@ -133,10 +158,12 @@ class ValidateXAdapter:
                 {"value_set": list(p["values"])},
             )
         if rule.type == RuleType.DATA_TYPE:
+            raw_expected = str(p["expected_type"]).strip().lower()
+            mapped = _VALIDATEX_TYPE_ALIASES.get(raw_expected, raw_expected)
             return (
                 "expect_column_values_to_be_of_type",
                 rule.column,
-                {"type_": str(p["expected_type"])},
+                {"expected_type": mapped},
             )
         if rule.type == RuleType.ROW_COUNT:
             if "exact" in p and p["exact"] is not None:
@@ -164,7 +191,20 @@ class ValidateXAdapter:
 
         suite = vx.ExpectationSuite(name=f"dataguard_{rule.id}")
         suite.add(exp_type, column=col, **kwargs)
-        vx_validation = vx.validate(data, suite, engine=self.engine)
+
+        # Match DataGuard's SQL UNIQUE default (ignore_nulls=True) on Pandas DataFrames
+        eval_data = data
+        if (
+            rule.type == RuleType.UNIQUE
+            and bool(rule.parameters.get("ignore_nulls", True))
+            and col is not None
+            and hasattr(data, "dropna")
+            and hasattr(data, "columns")
+            and col in data.columns
+        ):
+            eval_data = data.dropna(subset=[col])
+
+        vx_validation = vx.validate(eval_data, suite, engine=self.engine)
         exp_result = vx_validation.results[0]
         duration_ms = round((time.perf_counter() - started) * 1000.0, 3)
 

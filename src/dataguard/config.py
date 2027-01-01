@@ -269,14 +269,34 @@ class ReportingConfig(BaseModel):
     max_failed_row_samples: int = Field(default=50, ge=0, le=10_000)
 
 
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_list(name: str, default: list[str]) -> list[str]:
+    raw = os.environ.get(name)
+    if not raw or not raw.strip():
+        return list(default)
+    return [part.strip() for part in raw.split(",") if part.strip()]
+
+
 class ApiSecurityConfig(BaseModel):
     """Security controls for the FastAPI service."""
 
     model_config = ConfigDict(extra="forbid")
 
-    api_key: str | None = Field(default_factory=lambda: os.environ.get("DATAGUARD_API_KEY"))
-    require_auth: bool = False
-    allowed_data_dirs: list[str] = Field(default_factory=lambda: ["datasets", "configs"])
+    api_key: str | None = Field(
+        default_factory=lambda: os.environ.get("DATAGUARD_API_KEY") or None
+    )
+    require_auth: bool = Field(
+        default_factory=lambda: _env_bool("DATAGUARD_REQUIRE_AUTH", False)
+    )
+    allowed_data_dirs: list[str] = Field(
+        default_factory=lambda: _env_list("DATAGUARD_ALLOWED_DATA_DIRS", ["datasets"])
+    )
 
 
 class DataGuardConfig(BaseModel):

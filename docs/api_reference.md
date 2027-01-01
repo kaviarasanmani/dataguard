@@ -11,9 +11,9 @@ Interactive OpenAPI documentation is available at `http://127.0.0.1:8000/docs`.
 ## Authentication & Path Sandboxing
 
 Before exposing DataGuard beyond localhost:
-1. Set `DATAGUARD_API_KEY` in the environment and configure `ApiSecurityConfig(require_auth=True)`.
+1. Set `DATAGUARD_API_KEY` and `DATAGUARD_REQUIRE_AUTH=true` in the environment (or pass `--require-auth` to `dataguard serve`).
 2. Send requests with the `X-API-Key: <token>` header.
-3. File-path requests are restricted to `ApiSecurityConfig.allowed_data_dirs` (default: `["datasets", "configs"]`); traversal attempts receive `403 Forbidden`.
+3. File-path requests are restricted to `DATAGUARD_ALLOWED_DATA_DIRS` / `ApiSecurityConfig.allowed_data_dirs` (default: `["datasets"]`); traversal attempts receive `403 Forbidden`.
 
 ## Endpoints
 

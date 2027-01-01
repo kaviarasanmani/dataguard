@@ -23,7 +23,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     DATAGUARD_DB_URL=sqlite:///./.dataguard/dataguard.db
 
 COPY --from=builder /wheels /wheels
-RUN pip install --no-cache-dir --no-index --find-links=/wheels dataguard && \
+RUN pip install --no-cache-dir --no-index --find-links=/wheels "dataguard[api,postgres]" && \
     rm -rf /wheels
 
 COPY configs/ ./configs/

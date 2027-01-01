@@ -27,6 +27,8 @@ services:
     environment:
       DATAGUARD_DB_URL: postgresql+psycopg://${POSTGRES_USER:-dataguard}:${POSTGRES_PASSWORD:-changeme_in_env}@postgres:5432/${POSTGRES_DB:-dataguard}
       DATAGUARD_API_KEY: ${DATAGUARD_API_KEY:-}
+      DATAGUARD_REQUIRE_AUTH: ${DATAGUARD_REQUIRE_AUTH:-false}
+      DATAGUARD_ALLOWED_DATA_DIRS: ${DATAGUARD_ALLOWED_DATA_DIRS:-datasets}
     ports:
       - "8000:8000"
     volumes:

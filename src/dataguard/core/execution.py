@@ -254,14 +254,18 @@ class ExecutionManager:
                     sensitive_columns=sensitive,
                 )
 
-            # 5. Anomaly detection against historical baselines
+            # 5. Anomaly detection against historical baselines and within-dataset IQR outliers
             anomalies: list[AnomalyFinding] = []
             if run_anomaly_check and config.anomaly_detection.enabled and profile_result is not None:
+                import pandas as pd
+
                 detector = AnomalyDetector(config.anomaly_detection)
                 if store is not None:
                     monitor = HistoryMonitor(store)
                     hist_profiles = monitor.get_historical_profiles(config.dataset.name)
                     anomalies.extend(detector.detect_from_history(profile_result, hist_profiles))
+                if isinstance(validation_subject, pd.DataFrame):
+                    anomalies.extend(detector.detect_numeric_outliers(validation_subject))
 
             # 6. Quality scoring
             quality_score = compute_quality_score(
